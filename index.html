@@ -130,25 +130,10 @@ input,select,textarea,button{min-height:44px;font-size:16px}input[type=checkbox]
 @media(max-width:560px){.lf,#md .f{grid-template-columns:1fr}.lf button.p{width:100%}}
 @media(max-width:380px){.f{grid-template-columns:1fr}}
 @media print{nav,#lg{display:none}body{padding:0}}
-
-@media screen {
-  body {background:#f8f5f6}
-  header {border-bottom:1px solid var(--ln)}
-  #m > .dashboard-heading {display:flex;align-items:center;justify-content:space-between;gap:14px;margin:14px 0}
-  .dashboard-heading h2 {font-size:clamp(24px,4vw,34px);margin:0}
-  .dashboard-heading p {margin:4px 0 0}
-  .dashboard-heading button {min-height:44px}
-  #m .dashboard-section {padding:0;background:#fff;overflow:hidden}
-  .dashboard-section > summary {cursor:pointer;font-weight:650;padding:14px 16px;min-height:44px}
-  .dashboard-section[open] > summary {border-bottom:1px solid var(--ln)}
-  .dashboard-content {padding:8px 14px 14px;min-width:0}
-  .dashboard-chart-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:14px 0}
-  :where(button,summary,input,select,textarea):focus-visible {outline:2px solid #9a405b;outline-offset:2px}
-}
 </style></head><body>
-<header><div><h1>Gastos Anuais <span class="ver">v15</span></h1><span id="st" role="status">Não conectado à nuvem</span></div>
-<div class="np"><button class="p" id="cl" onclick="cloudBtn()">☁ Entrar</button></div></header>
-<div id="bn"></div><div id="md"></div><nav id="nav" aria-label="Navegação principal"></nav><main id="m"></main>
+<header><div><h1>Gastos Anuais <span class="ver">v18</span></h1><span id="st">Não conectado à nuvem</span></div>
+<div class="np"><button class="p" id="cl" onclick="cloudBtn()">☁ Entrar</button> <button class="s dk" onclick="abrir()">Importar planilha</button> <button class="s dk" onclick="salvar(true)">Baixar backup</button></div></header>
+<div id="bn"></div><div id="md"></div><nav id="nav"></nav><main id="m"></main>
 <input type="file" id="fx" hidden accept=".xlsm,.xlsx"><input type="file" id="fc" hidden accept="image/*" capture="environment"><input type="file" id="fg" hidden accept="image/*"><input type="file" id="fp" hidden accept=".pdf,.ofx,.qfx,.csv,.txt,.xls,.xlsx" multiple>
 <script>
 const $=id=>document.getElementById(id),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -250,9 +235,8 @@ const PERFIS_DEF=[
 {n:'PicPay',det:'picpay'},{n:'BTG',det:'btg'},{n:'Sicredi',det:'sicredi'},{n:'Sicoob',det:'sicoob'},{n:'PagBank',det:'pagbank|pagseguro'},{n:'Neon',det:'\\bneon\\b'},{n:'XP',det:'\\bxp\\b'}];
 const getPerfis=()=>{try{const p=JSON.parse(S.cfg.perfis);if(Array.isArray(p)&&p.length)return p}catch(e){}return PERFIS_DEF};
 function refreshBK(){BK=getPerfis().map(p=>{let r;try{r=new RegExp(p.det,'i')}catch(e){r=/$^/}return[p.n,r]})}
-if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 async function pdfLines(buf,nome){let pdf;
- if (!window.pdfjsLib) throw new Error('Leitor de PDF indisponível. Conecte-se à internet e recarregue a página.');
  try{pdf=await pdfjsLib.getDocument({data:buf.slice(0)}).promise}catch(e){if(e.name!='PasswordException')throw e;pdf=await pdfjsLib.getDocument({data:buf.slice(0),password:prompt('Senha do PDF '+nome+':')||''}).promise}
  const out=[];for(let p=1;p<=pdf.numPages;p++){const tc=await(await pdf.getPage(p)).getTextContent();
   const it=tc.items.filter(i=>i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5]})).sort((a,b)=>b.y-a.y||a.x-b.x);let cur=[],y=null;
@@ -332,20 +316,42 @@ const mesDe=r=>S.alvo=='auto'?r.data.slice(0,7):S.alvo;
 /* ===== inteligência de parcelas ===== */
 const parcP=p=>{p=String(p||'').trim();let m=p.match(/^(\d{1,2})\s*\/\s*(\d{1,2})$/);if(m&&+m[2]>1&&+m[1]>=1&&+m[1]<=+m[2])return{n:+m[1],N:+m[2]};m=p.match(/^(\d{1,2})\s*x$/i);if(m&&+m[1]>1)return{n:1,N:+m[1]};return null};
 const pf=r=>{const q=parcP(r.parcela);return q?pad(q.n)+'/'+pad(q.N):''};
-const dsc=r=>E(r.desc)+(pf(r)?` <span class="mut">parc ${pf(r)}</span>`:'')+(r.prevista?' <span class="wn">(prevista)</span>':'');
+const situacao=r=>r.pago?(isRec(r)?'Recebido':'Pago'):(isRec(r)?'A receber':'A pagar');
+const tipoLanc=r=>isRec(r)?'Receita':r.tipo=='fixa'?'Despesa fixa':'Despesa variável';
+const dsc=r=>E(r.desc)+(pf(r)?` <span class="mut">· Parcela ${pf(r)}</span>`:'')+(r.prevista&&!r.pago?' <span class="wn">· Prevista</span>':'');
 const addM=(mes,k)=>{let[y,m]=mes.split('-').map(Number);m+=k;y+=Math.floor((m-1)/12);m=((m-1)%12)+1;return y+'-'+pad(m)};
 const gpK=(d,N)=>(kd(d)||norm(d))+'|'+N;
-function projetar(r){const q=parcP(r.parcela);if(!q)return 0;r.parcela=q.n+'/'+q.N;r.gp=gpK(r.desc,q.N);let c=0;
- for(let k=q.n+1;k<=q.N;k++){const mes=addM(r.mes,k-q.n),pc=k+'/'+q.N;
-  if(S.base.some(b=>b.gp==r.gp&&b.parcela==pc)||S.base.some(b=>b.mes==mes&&kd(b.desc)==kd(r.desc)&&Math.abs(b.valor-r.valor)<.01))continue;
+function projetar(r){const q=parcP(r.parcela);if(!q)return 0;r.parcela=q.n+'/'+q.N;r.gp=r.gp||(isRec(r)?'receita|'+r.id:gpK(r.desc,q.N));let c=0;
+ for(let k=q.n+1;k<=q.N;k++){const mes=addM(r.venc?r.data.slice(0,7):r.mes,k-q.n),pc=k+'/'+q.N;
+  if(S.base.some(b=>b.gp==r.gp&&b.parcela==pc)||(!isRec(r)&&S.base.some(b=>!isRec(b)&&b.mes==mes&&kd(b.desc)==kd(r.desc)&&Math.abs(b.valor-r.valor)<.01)))continue;
   const dia=+r.data.slice(8,10)||1,dim=new Date(+mes.slice(0,4),+mes.slice(5,7),0).getDate();
-  S.base.push(mk({mes,data:mes+'-'+pad(Math.min(dia,dim)),desc:r.desc,valor:r.valor,tipo:r.tipo,cat:r.cat,pessoa:r.pessoa||'',conta:r.conta||'',parcela:pc,pago:false,extra:{...(r.extra||{})},origem:'parcela',prevista:true,gp:r.gp}));c++}
+  S.base.push(mk({mes,data:mes+'-'+pad(Math.min(dia,dim)),venc:r.venc?shM(r.venc,k-q.n):'',desc:r.desc,valor:r.valor,tipo:r.tipo,cat:r.cat,pessoa:r.pessoa||'',conta:r.conta||'',parcela:pc,pago:false,extra:{...(r.extra||{})},origem:'parcela',prevista:true,gp:r.gp}));c++}
  return c}
-function parcelados(){const G={};S.base.filter(b=>b.gp&&parcP(b.parcela)).forEach(b=>(G[b.gp]=G[b.gp]||[]).push(b));
- const rows=Object.values(G).map(x=>{const pv=x.filter(b=>b.prevista),re=x.filter(b=>!b.prevista);return{d:x[0].desc,N:parcP(x[0].parcela).N,v:x[0].valor,ult:Math.max(0,...re.map(b=>parcP(b.parcela).n)),np:pv.length,rest:sum(pv),fim:pv.map(b=>b.mes).sort().pop()||''}}).filter(g=>g.np);
- return rows.length?`<div class="card w"><h2>Compras parceladas em andamento</h2><table><tr><th>Compra<th class=n>Parcela<th>Andamento<th class=n>Restante<th>Última parcela</tr>${rows.map(g=>`<tr><td>${E(g.d)}<td class=n>${fm(g.v)}<td>parc ${pad(g.ult)}/${pad(g.N)} lançada · ${g.np} previstas<td class=n>${fm(g.rest)}<td>${MN[+g.fim.slice(5)-1]}/${g.fim.slice(0,4)}`).join('')}</table></div>`:''}
-function stat(r){const mes=mesDe(r),k=chave({...r}),dup=S.base.find(b=>b.chave==k),tol=+S.cfg.tol||0;
- const pq=parcP(r.parcela),mp=pq&&S.base.find(b=>b.prevista&&b.gp==gpK(r.desc,pq.N)&&b.parcela==pq.n+'/'+pq.N),mt=mp||S.base.find(b=>b.mes==mes&&!b.pago&&(Math.abs(b.valor-r.valor)<.005||Math.abs(b.valor-r.valor)<=tol&&norm(b.desc).split(/\W+/).some(w=>w.length>3&&norm(r.desc).includes(w))));
+function parcelados(){
+ const grupos=new Map();
+ for(const r of S.base){
+  if(!r.gp||!parcP(r.parcela)||r.pago)continue;
+  const chave=JSON.stringify([r.gp,isRec(r)]);
+  if(!grupos.has(chave))grupos.set(chave,[]);
+  grupos.get(chave).push(r);
+ }
+ const porData=(a,b)=>(a.venc||a.data).localeCompare(b.venc||b.data);
+ const rows=[...grupos.values()].map(rs=>rs.sort(porData)).sort((a,b)=>porData(a[0],b[0]));
+ return rows.length?`<div class="card w"><h2>Parcelamentos em aberto</h2><table><tr><th>Descrição<th>Tipo<th>Próxima em aberto<th class=n>Parcelas em aberto<th class=n>Valor em aberto<th>Ações</tr>${rows.map(rs=>{const r=rs[0];return `<tr><td>${E(r.desc)}<td>${isRec(r)?'Receita':'Despesa'}<td>${pf(r)} · ${dBR(r.venc||r.data)}<td class=n>${rs.length}<td class=n>${fm(sum(rs))}<td><button class="s" onclick="excluirParcelamento(this.dataset.id)" data-id="${E(r.id)}">Excluir parcelas em aberto</button>`}).join('')}</table></div>`:'<div class="card"><h2>Parcelamentos em aberto</h2><p class="mut">Nenhum parcelamento em aberto.</p></div>';
+}
+function excluirParcelamento(id){
+ const r=S.base.find(b=>String(b.id)==id);
+ if(!r||!r.gp||r.pago||!parcP(r.parcela))return;
+ const abertas=S.base.filter(b=>b.gp==r.gp&&isRec(b)==isRec(r)&&!b.pago&&parcP(b.parcela));
+ const nome=isRec(r)?"receita":"despesa";
+ if(!confirm("Excluir "+abertas.length+" parcela(s) em aberto da "+nome+" “"+r.desc+"”, no total de "+fm(sum(abertas))+"? As parcelas já "+(isRec(r)?"recebidas":"pagas")+" ficam no histórico."))return;
+ const remover=new Set(abertas);
+ S.base=S.base.filter(b=>!remover.has(b));
+ for(const b of abertas)S.sel.delete(String(b.id));
+ auto();render();setSt(abertas.length+" parcela(s) em aberto excluída(s).");
+}
+function stat(r){const mes=mesDe(r),k=chave({...r}),dup=S.base.find(b=>isRec(b)==isRec(r)&&b.chave==k),tol=+S.cfg.tol||0;
+ const pq=parcP(r.parcela),mp=pq&&S.base.find(b=>!b.pago&&isRec(b)==isRec(r)&&b.prevista&&b.gp==gpK(r.desc,pq.N)&&b.parcela==pq.n+'/'+pq.N),mt=mp||S.base.find(b=>isRec(b)==isRec(r)&&b.mes==mes&&!b.pago&&(Math.abs(b.valor-r.valor)<.005||Math.abs(b.valor-r.valor)<=tol&&norm(b.desc).split(/\W+/).some(w=>w.length>3&&norm(r.desc).includes(w))));
  return{dup,mt,acao:r.acao||(r.ign||dup?'ignorar':mt?'conciliar':'novo')}}
 function resumoImp(){const a=S.imp.map(r=>stat(r).acao),n=a.filter(x=>x=='novo').length,tot=sum(S.imp.filter((r,i)=>a[i]=='novo'));return`${S.imp.length} linhas lidas · ${n} novas (${fm(tot)}) · ${a.filter(x=>x=='conciliar').length} a conciliar · ${a.filter(x=>x=='ignorar').length} ignoradas`}
 const nrev=()=>S.imp.filter(r=>r.conf=='revisar'&&r.cat=='Outros'&&stat(r).acao=='novo').length;
@@ -359,28 +365,10 @@ const meses=()=>MN.map((_,i)=>S.cfg.ano+'-'+pad(i+1));
 const selMes=(id,fn)=>`<select onchange="${fn}(this.value)">${meses().map(m=>`<option value="${m}" ${m==S.mes?'selected':''}>${MN[+m.slice(5)-1]}/${m.slice(0,4)}</option>`).join('')}</select>`;
 const sum=a=>a.reduce((s,r)=>s+r.valor,0),opt=(a,v)=>a.map(x=>`<option ${x==v?'selected':''}>${E(x)}</option>`).join('');
 const dm=()=>S.base.filter(r=>r.mes==S.mes);
-const dashboardOpen = new Set();
-function importScreen() {
- return '<div class="card np"><h2>Arquivos da base</h2><div class="tb"><button class="s" onclick="abrir()">Importar base Excel</button> <button class="s" onclick="salvar(true)">Baixar backup</button></div></div>' + imp();
-}
-function openTab(tab) {
- S.tab=tab;
- S.vt=false;
- S.va=false;
- S.selOn=false;
- S.sel=new Set();
- render();
- scrollTo(0,0);
-}
 function render(){
- for (const section of document.querySelectorAll('[data-dashboard-section]')) {
-  const key = section.dataset.dashboardSection;
-  if (section.open) dashboardOpen.add(key);
-  else dashboardOpen.delete(key);
- }
  bn();modal();
- $('nav').innerHTML=[['dash','📊','Início'],['lanc','➕','Lançar'],['con','🔎','Movimentações'],['imp','📄','Importar'],['rel','📑','Relatórios'],['metas','🎯','Metas'],['cfg','⚙️','Ajustes']].map(([k,c,t,t2])=>`<button class="${S.tab==k?'on':''}" ${S.tab==k?'aria-current="page"':''} onclick="openTab('${k}')"><i>${c}</i>${t2?`<span class="nl">${t}</span><span class="ns">${t2}</span>`:t}</button>`).join('');
- try{$('m').innerHTML=({dash,lanc,con,imp:importScreen,rel,metas,cfg})[S.tab]()}catch(e){$('m').innerHTML='<div class=card><b>Erro ao montar a tela:</b> '+E(e.message)+'</div>'}}
+ $('nav').innerHTML=[['dash','📊','Início'],['lanc','➕','Lançar'],['con','🔎','Consulta'],['imp','📄','Importar'],['rel','📑','Relatório'],['metas','🎯','Planejamento','Metas'],['cfg','⚙️','Ajustes']].map(([k,c,t,t2])=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';S.vt=false;S.va=false;S.selOn=false;S.sel=new Set();render();scrollTo(0,0)"><i>${c}</i>${t2?`<span class="nl">${t}</span><span class="ns">${t2}</span>`:t}</button>`).join('');
+ try{$('m').innerHTML=({dash,lanc,con,imp,rel,metas,cfg})[S.tab]()}catch(e){$('m').innerHTML='<div class=card><b>Erro ao montar a tela:</b> '+E(e.message)+'</div>'}}
 /* ===== filtros globais, gráficos, dashboard ===== */
 const dBR=x=>String(x||'').split('-').reverse().join('/'),cod=k=>{const i=L('cats').indexOf(k);return'3.'+pad(i<0?99:i+1)},sd=(k,v)=>{S.df[k]=v;render()};
 const COR=['#a04560','#e08a7f','#c9788b','#f0b6ae','#7d3a4d','#d4a373','#b58a96','#f2cbc4','#8c5566','#d8bcc2'];
@@ -412,23 +400,11 @@ function fbar(){const f=S.df,so=(k,a,t)=>`<label>${t}<select onchange="sd('${k}'
 function divisao(d){const P=L('pessoas'),R=rendas(),rt=Object.values(R).reduce((a,b)=>a+b,0),nm=nmes(d),dir=Object.fromEntries(P.map(p=>[p,sum(d.filter(r=>r.pessoa==p))])),livre=sum(d)-Object.values(dir).reduce((a,b)=>a+b,0);
  return`<table><tr><th>Pessoa<th class=n>Renda no período<th class=n>Atribuído direto<th class=n>Cota do restante<th class=n>Total</tr>${P.map(p=>{const sh=S.cfg.divisao=='igual'?1/P.length:(R[p]||0)/(rt||1);return`<tr><td>${E(p)}<td class=n>${fm((R[p]||0)*nm)}<td class=n>${fm(dir[p])}<td class=n>${fm(livre*sh)}<td class=n><b>${fm(dir[p]+livre*sh)}</b>`}).join('')}</table>`}
 function kpis(d){const fx=sum(d.filter(r=>r.tipo=='fixa')),vr=sum(d.filter(r=>r.tipo!='fixa')),pg=sum(d.filter(r=>r.pago));return`<div class="kp"><div><span>Despesas fixas</span><b>${fm(fx)}</b></div><div><span>Despesas variáveis</span><b>${fm(vr)}</b></div><div><span>Total</span><b>${fm(fx+vr)}</b></div><div><span>Pago</span><b class="ok">${fm(pg)}</b></div><div><span>A pagar</span><b class="wn">${fm(fx+vr-pg)}</b></div><div><span>Lançamentos</span><b>${d.length}</b></div></div>`}
-function dashboardSection(key, title, content) {
- return `<details class="card dashboard-section np" data-dashboard-section="${key}" ${dashboardOpen.has(key)?"open":""}><summary>${title}</summary><div class="dashboard-content">${content}</div></details>`;
-}
-function dash() {
- const d = dd(), f = S.df;
- const income = Object.values(rendas()).reduce((a, b) => a + b, 0) * nmes(d);
- const filterCount = [f.cat, f.conta, f.pessoa, f.prev === false].filter(Boolean).length;
- const chartOptions = Object.entries(GRAF).map(([key, title]) => `<label><input type="checkbox" ${f.graf.includes(key)?"checked":""} onchange="tgG('${key}')"> ${title}</label>`).join("");
- const charts = f.graf.map(key => `<div class="card"><h2>${GRAF[key]}</h2>${grafico(key)}</div>`).join("");
- return `<div class="dashboard-heading np"><div><h2>Visão geral</h2><p class="mut">${perLabel()}</p></div><button class="p" onclick="openTab('lanc')">Novo lançamento</button></div>`
-  + resumoVis(d)
-  + dashboardSection("filters", "Período e filtros" + (filterCount ? " (" + filterCount + " ativos)" : ""), fbar())
-  + dashboardSection("bills", "Vencimentos e faturas", vencCard() + proxFaturas())
-  + dashboardSection("budget", "Orçamento, saldos e metas", orcCard(d) + saldoCard() + metasMini())
-  + dashboardSection("charts", "Gráficos e detalhamento", kpis(d) + `<div class="card"><b>Renda cadastrada menos despesas</b><p>${fm(income-sum(d))}</p></div><div class="dashboard-chart-options">${chartOptions}</div>` + charts)
-  + dashboardSection("split", "Divisão entre pessoas", `<div class="w">${divisao(d)}</div>`);
-}
+function dash(){const d=dd(),rt=Object.values(rendas()).reduce((a,b)=>a+b,0)*nmes(d);
+ return vencCard()+proxFaturas()+fbar()+resumoVis(d)+kpis(d)+`<div class="kp" style="margin-top:10px"><div><span>Renda no período − despesas</span><b>${fm(rt-sum(d))}</b></div></div>${orcCard(d)}${saldoCard()}${metasMini()}
+ <div class="card np"><b>Gráficos exibidos:</b> ${Object.entries(GRAF).map(([k,t])=>`<label style="margin-right:12px;white-space:nowrap"><input type="checkbox" ${S.df.graf.includes(k)?'checked':''} onchange="tgG('${k}')"> ${t}</label>`).join('')}</div>
+ ${S.df.graf.map(k=>`<div class="card"><h2>${GRAF[k]}</h2>${grafico(k)}</div>`).join('')}
+ <div class="card w"><h2>Divisão entre pessoas (${S.cfg.divisao})</h2>${divisao(d)}</div>`}
 const tgG=k=>{const a=S.df.graf,i=a.indexOf(k);i<0?a.push(k):a.splice(i,1);render()};
 /* ===== relatórios estilo ERP: razão, diário, balancete ===== */
 const resTab=(d,kf,t)=>{const T=sum(d)||1;return`<table><tr><th>${t}<th class=n>Qtde<th class=n>Total<th class=n>%</tr>${grp(d,kf).map(([k,v])=>`<tr><td>${E(k)}<td class=n>${d.filter(r=>kf(r)==k).length}<td class=n>${fm(v)}<td class=n>${(v/T*100).toFixed(1)}%`).join('')}<tr><th>Total<th class=n>${d.length}<th class=n>${fm(sum(d))}<th></tr></table>`};
@@ -499,7 +475,7 @@ function edit(id){const r=S.base.find(x=>x.id==id);if(!r)return;S.ed=r.id;modal(
 function modal(){const el=$('md'),r=S.ed!=null&&S.base.find(x=>x.id==S.ed);if(!r){el.style.display='none';el.innerHTML='';return}
  const ex=L('extras'),cats=r.tipo=='receita'?catsR():L('cats'),P=[''].concat(L('pessoas')),C=[''].concat(L('contas'));el.style.display='flex';
  el.innerHTML=`<div class="card" style="max-width:600px;width:100%;max-height:92vh;overflow:auto"><h2>Editar lançamento</h2><div class="f">
- <label>Data da compra${dtF('e_data',r.data)}</label><label>${r.tipo=='receita'?'Previsão de recebimento':'Vencimento'}${dtF('e_venc',r.venc||'')}<small class="mut">vazio = igual à data</small></label><label>Descrição<input id="e_desc" value="${E(r.desc)}"></label><label>Valor<input id="e_valor" type="text" inputmode="decimal" value="${String(r.valor).replace('.',',')}"></label>
+ <label>${pf(r)?'Data da parcela':isRec(r)?'Data da receita':'Data da compra'}${dtF('e_data',r.data)}</label><label>${r.tipo=='receita'?'Previsão de recebimento':'Vencimento'}${dtF('e_venc',r.venc||'')}<small class="mut">vazio = igual à data</small></label><label>Descrição<input id="e_desc" value="${E(r.desc)}"></label><label>Valor<input id="e_valor" type="text" inputmode="decimal" value="${String(r.valor).replace('.',',')}"></label>
  <label style="${r.tipo=='receita'?'display:none':''}">Tipo<select id="e_tipo"><option value="variavel" ${r.tipo!='fixa'?'selected':''}>Variável</option><option value="fixa" ${r.tipo=='fixa'?'selected':''}>Fixa</option></select></label>
  <label>Categoria<select id="e_cat">${opt(cats.includes(r.cat)?cats:[...cats,r.cat],r.cat)}</select></label><label>Pessoa<select id="e_pessoa">${opt(P.includes(r.pessoa||'')?P:[...P,r.pessoa],r.pessoa)}</select></label>
  <label>Conta/Cartão<select id="e_conta">${opt(C.includes(r.conta||'')?C:[...C,r.conta],r.conta)}</select></label><label>Parcela<input id="e_parcela" value="${E(r.parcela)}"></label>
@@ -507,27 +483,28 @@ function modal(){const el=$('md'),r=S.ed!=null&&S.base.find(x=>x.id==S.ed);if(!r
  <p class="mut">Ao salvar, o sistema aprende a categoria para descrições parecidas nas próximas importações.</p>
  <p><button class="p" onclick="saveEd()">Salvar</button> <button class="s" onclick="S.ed=null;modal()">Cancelar</button> <button class="s" style="color:var(--t)" onclick="if(confirm('Excluir este lançamento?')){const i='${r.id}';S.ed=null;del(i)}">Excluir</button></p></div>`}
 function saveEd(){const r=S.base.find(x=>x.id==S.ed),g=i=>$('e_'+i).value,v=num(g('valor'));if(!g('desc')||isNaN(v)||!g('data'))return alert('Data (DD/MM/AAAA), descrição e valor são obrigatórios.');if($('e_vencx').value&&!g('venc'))return alert('Vencimento inválido (DD/MM/AAAA).');if(g('venc')&&g('venc')<g('data'))return alert('O vencimento não pode ser anterior à data da compra.');
+ const jaAgrupada=!!r.gp;
  Object.assign(r,{data:g('data'),venc:g('venc')||'',mes:mesReg({data:g('data'),venc:g('venc')||''}),desc:g('desc'),valor:v,tipo:r.tipo=='receita'?'receita':g('tipo'),cat:g('cat'),pessoa:g('pessoa'),conta:g('conta'),parcela:g('parcela'),pago:$('e_pago').checked,extra:Object.fromEntries(L('extras').map((e,i)=>[e,$('e_x'+i).value]))});
- r.chave=chave(r);aprender(r);
- const q=parcP(r.parcela);if(q){r.parcela=q.n+'/'+q.N;const gk=gpK(r.desc,q.N);if(r.gp&&r.gp!=gk)S.base.forEach(b=>{if(b.gp==r.gp)b.gp=gk});r.gp=gk;
-  const fut=S.base.filter(b=>b.gp==gk&&b.prevista&&b!==r&&parcP(b.parcela)&&parcP(b.parcela).n>q.n);
-  if(fut.length&&confirm('Aplicar valor, categoria, tipo, pessoa e conta às '+fut.length+' parcelas futuras previstas desta compra?'))fut.forEach(b=>Object.assign(b,{valor:r.valor,cat:r.cat,tipo:r.tipo,pessoa:r.pessoa,conta:r.conta,desc:r.desc}));
-  else if(!fut.length){const np=projetar(r);if(np)setSt(np+' parcelas futuras previstas lançadas.')}}
+ r.chave=chave(r);if(!isRec(r))aprender(r);
+ const q=parcP(r.parcela);if(q){r.parcela=q.n+'/'+q.N;const gk=r.gp||(isRec(r)?'receita|'+r.id:gpK(r.desc,q.N));r.gp=gk;
+  const fut=S.base.filter(b=>b.gp==gk&&b.prevista&&!b.pago&&b!==r&&parcP(b.parcela)&&parcP(b.parcela).n>q.n);
+  if(fut.length&&confirm('Aplicar valor, categoria, tipo, pessoa e conta às '+fut.length+' parcelas futuras previstas deste lançamento?'))fut.forEach(b=>Object.assign(b,{valor:r.valor,cat:r.cat,tipo:r.tipo,pessoa:r.pessoa,conta:r.conta,desc:r.desc}));
+  else if(!fut.length&&!jaAgrupada){const np=projetar(r);if(np)setSt(np+' parcelas futuras previstas lançadas.')}}
  recAplica(r);S.ed=null;auto();render()}
 function setMes(v){S.mes=v;S.sel=new Set();render()}
-function lanc(){const d=dm(),ex=L('extras'),cats=L('cats'),P=[''].concat(L('pessoas')),C=[''].concat(L('contas'));
- return`${parcelados()}<div class="card"><h2 id="a_h">${S.nat=='rec'?'Nova receita':'Novo lançamento'}</h2><p class="seg np"><button id="n_d" class="${S.nat=='rec'?'s':'p'}" onclick="natUI('desp')">Despesa</button> <button id="n_r" class="${S.nat=='rec'?'p':'s'}" onclick="natUI('rec')">Receita</button></p><p class="cap"><button class="p" onclick="$('fc').click()">📷 Fotografar nota / recibo</button> <button class="s" onclick="$('fg').click()">🖼 Escolher imagem</button></p><p id="a_ocr" class="mut">A foto é lida no seu aparelho e descartada: só o texto confirmado é salvo.</p><div id="a_cand" class="chips"></div><details id="a_dt" style="display:none"><summary class="mut">Texto lido (não é salvo)</summary><pre id="a_txt" style="white-space:pre-wrap;font-size:12px"></pre></details><div id="lform" class="lform ${S.nat=='rec'?'rec':''}">
+function lanc(){const d=dm().sort((a,b)=>(a.venc||a.data).localeCompare(b.venc||b.data)),ex=L('extras'),cats=L('cats'),P=[''].concat(L('pessoas')),C=[''].concat(L('contas'));
+ return`${parcelados()}<div class="card"><h2 id="a_h">${S.nat=='rec'?'Nova receita':'Nova despesa'}</h2><p class="seg np"><button id="n_d" class="${S.nat=='rec'?'s':'p'}" onclick="natUI('desp')">Despesa</button> <button id="n_r" class="${S.nat=='rec'?'p':'s'}" onclick="natUI('rec')">Receita</button></p><p class="cap"><button class="p" onclick="$('fc').click()">📷 Fotografar nota / recibo</button> <button class="s" onclick="$('fg').click()">🖼 Escolher imagem</button></p><p id="a_ocr" class="mut">A foto é lida no seu aparelho e descartada: só o texto confirmado é salvo.</p><div id="a_cand" class="chips"></div><details id="a_dt" style="display:none"><summary class="mut">Texto lido (não é salvo)</summary><pre id="a_txt" style="white-space:pre-wrap;font-size:12px"></pre></details><div id="lform" class="lform ${S.nat=='rec'?'rec':''}">
  <div class="fsec"><h3>O que foi</h3><div class="fg">
   <label class="c6">Descrição<input id="a_desc" placeholder="Ex.: Mercado, Netflix, Salário" autocomplete="off"></label>
   <label class="c3"><span id="a_lv">Valor</span><input id="a_valor" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" oninput="formaUI()"></label>
   <label class="c3">Categoria<select id="a_cat">${opt(S.nat=='rec'?catsR():cats)}</select></label>
  </div></div>
  <div class="fsec"><h3>Quando</h3><div class="fg">
-  <label class="c3" title="Dia em que a compra ou o serviço aconteceu (fato gerador)">Data da compra${dtF('a_data',dtDef())}</label>
-  <label class="c5" id="a_lvenc"><span id="a_vlb">${S.nat=='rec'?'Previsão de recebimento':'Vencimento'}</span>${dtF('a_venc','')}<span class="cap vq"><button type="button" class="s ch" onclick="vencQ('x')">Mesmo dia</button><button type="button" class="s ch" onclick="vencQ('d',15)">+15 dias</button><button type="button" class="s ch" onclick="vencQ('d',30)">+30 dias</button><button type="button" class="s ch" onclick="vencQ('m',1)">Mês seguinte</button></span><small id="a_vhint" class="ok"></small><small class="mut">Deixe vazio se for igual à data da compra.${S.cfg.regime=='data'?'':' A despesa conta no mês do vencimento.'}</small></label>
-  <label class="c4" id="a_lforma" style="${S.nat=='rec'?'display:none':''}">Forma de lançamento<select id="a_forma" onchange="formaUI()"><option value="vista">À vista / simples</option><option value="parc">Parcelado — informo o valor total</option><option value="and">Parcela em andamento — informo o valor da parcela</option></select></label>
+  <label class="c3" title="Dia em que a compra ou o serviço aconteceu (fato gerador)"><span id="a_dlb">${S.nat=='rec'?'Data da receita':'Data da compra'}</span>${dtF('a_data',dtDef())}</label>
+  <label class="c5" id="a_lvenc"><span id="a_vlb">${S.nat=='rec'?'Previsão de recebimento':'Vencimento'}</span>${dtF('a_venc','')}<span class="cap vq"><button type="button" class="s ch" onclick="vencQ('x')">Mesmo dia</button><button type="button" class="s ch" onclick="vencQ('d',15)">+15 dias</button><button type="button" class="s ch" onclick="vencQ('d',30)">+30 dias</button><button type="button" class="s ch" onclick="vencQ('m',1)">Mês seguinte</button></span><small id="a_vhint" class="ok"></small><small class="mut">Deixe vazio para usar a data informada acima.</small></label>
+  <label class="c4" id="a_lforma">Forma de lançamento<select id="a_forma" onchange="formaUI()"><option value="vista">À vista / simples</option><option value="parc">Parcelado — informo o valor total</option><option value="and">Parcela em andamento — informo o valor da parcela</option></select></label>
   <label class="c3" id="a_lnp" style="display:none">Nº de parcelas<input id="a_np" type="number" inputmode="numeric" min="2" max="60" value="10" oninput="formaUI()"></label>
-  <label class="c4" id="a_ld1" style="display:none">Data da 1ª parcela${dtF('a_d1','')}<span class="mut">vazio = data da compra</span></label>
+  <label class="c4" id="a_ld1" style="display:none">Data da 1ª parcela${dtF('a_d1','')}<span class="mut">Deixe vazio para usar a data informada acima.</span></label>
   <label class="c4" id="a_lpar" style="display:none">Parcela atual/total (ex.: 03/10)<input id="a_parcela" placeholder="03/10"></label>
   <label class="c4 ckt" id="a_lrep"><input type="checkbox" id="a_rep" onchange="repUI()"> 🔁 Repetir todo mês</label>
   <label class="c5" id="a_lnrep" style="display:none">Por quantos meses (contando este)<input id="a_nrep" type="number" inputmode="numeric" min="2" max="60" value="12" oninput="repPrev()"><small id="a_rpv" class="mut"></small></label>
@@ -541,27 +518,48 @@ function lanc(){const d=dm(),ex=L('extras'),cats=L('cats'),P=[''].concat(L('pess
  </div></div>
  <div class="fa"><button class="p" id="a_add" onclick="addManual()">${S.nat=='rec'?'Adicionar receita':'Adicionar'}</button></div>
 </div><p id="a_prev" class="mut"></p></div>
- ${resMes()}${lpTool()}<div class="card w dkv"><table><tr>${S.selOn?'<th></th>':''}<th>Data<th>Descrição<th class=n>Valor<th>Tipo<th>Categoria<th>Pessoa<th>Conta<th>Parc.${ex.map(e=>`<th>${E(e)}`).join('')}<th>Pago<th></tr>
- ${d.map(r=>`<tr class="clk${isSel(r)?' sl':''}" onclick="${selA(r)}" style="${r.prevista?'font-style:italic;color:var(--mut)':''}">${selC(r)}<td>${E(r.data)}${dv(r)}<td>${dsc(r)}<td class=n>${rv(r)}<td>${r.tipo}<td>${E(r.cat)}<td>${E(r.pessoa)}<td>${E(r.conta)}<td>${pf(r)}${ex.map(e=>`<td>${E((r.extra||{})[e])}`).join('')}<td><input type=checkbox ${r.pago?'checked':''} onclick="event.stopPropagation()" onchange="tg('${r.id}')"><td><button class=s onclick="event.stopPropagation();del('${r.id}')">✕</button>`).join('')}</table></div><div class="mbv">${d.map(r=>`<div class="li${r.prevista?' pv':''}${isSel(r)?' sl':''}" onclick="${selA(r)}"><div class=l1>${selB(r)}<b>${dsc(r)}</b><span class=v>${rv(r)}</span></div><div class=l2>${[dBR(r.data)+dvt(r),E(r.cat),E(r.pessoa),E(r.conta),pf(r),...ex.map(e=>E((r.extra||{})[e]))].filter(Boolean).join(' · ')}</div><div class=l3><label onclick="event.stopPropagation()"><input type=checkbox ${r.pago?'checked':''} onchange="tg('${r.id}')"> ${r.tipo=='receita'?'Recebido':'Pago'}</label><button class=s onclick="event.stopPropagation();del('${r.id}')">Excluir</button></div></div>`).join('')}</div>`}
+ <div class="card np"><h2>Lançamentos do mês</h2><label>Mês de referência <input type="month" value="${S.mes}" onchange="if(this.value)setMes(this.value)"></label>${d.length?'':'<p class="mut">Nenhum lançamento neste mês.</p>'}</div>${resMes()}${lpTool()}<div class="card w dkv"><table><tr>${S.selOn?'<th></th>':''}<th>Data<th>Descrição<th class=n>Valor<th>Tipo<th>Categoria<th>Pessoa<th>Conta${ex.map(e=>`<th>${E(e)}`).join('')}<th>Situação<th></tr>
+ ${d.map(r=>`<tr class="clk${isSel(r)?' sl':''}" onclick="${selA(r)}" style="${r.prevista?'font-style:italic;color:var(--mut)':''}">${selC(r)}<td>${dBR(r.data)}${dv(r)}<td>${dsc(r)}<td class=n>${rv(r)}<td>${tipoLanc(r)}<td>${E(r.cat)}<td>${E(r.pessoa)}<td>${E(r.conta)}${ex.map(e=>`<td>${E((r.extra||{})[e])}`).join('')}<td><label onclick="event.stopPropagation()"><input type=checkbox ${r.pago?'checked':''} onchange="tg('${r.id}')"> ${situacao(r)}</label><td><button class=s onclick="event.stopPropagation();del('${r.id}')">✕</button>`).join('')}</table></div><div class="mbv">${d.map(r=>`<div class="li${r.prevista?' pv':''}${isSel(r)?' sl':''}" onclick="${selA(r)}"><div class=l1>${selB(r)}<b>${dsc(r)}</b><span class=v>${rv(r)}</span></div><div class=l2>${[dBR(r.data)+dvt(r),tipoLanc(r),E(r.cat),E(r.pessoa),E(r.conta),...ex.map(e=>E((r.extra||{})[e]))].filter(Boolean).join(' · ')}</div><div class=l3><label onclick="event.stopPropagation()"><input type=checkbox ${r.pago?'checked':''} onchange="tg('${r.id}')"> ${situacao(r)}</label><button class=s onclick="event.stopPropagation();del('${r.id}')">Excluir</button></div></div>`).join('')}</div>`}
 function divParc(total,N){const tc=Math.round(total*100),b=Math.floor(tc/N),rs=tc-b*N;return{base:b/100,primeira:(b+rs)/100,resto:rs}}
 function formaUI(){const f=$('a_forma').value,v=num($('a_valor').value)||0,n=parseInt($('a_np').value)||0;
  $('a_lnp').style.display=$('a_ld1').style.display=f=='parc'?'':'none';{const lv=$('a_lvenc');if(lv){lv.style.display=f=='parc'?'none':'';if(f=='parc'){setDt('a_venc','');S.va=false;const h=$('a_vhint');if(h)h.textContent=''}else vencAuto()}}{const lr=$('a_lrep');if(lr){lr.style.display=f=='vista'?'':'none';if(f!='vista')$('a_rep').checked=false;repUI()}}$('a_lpar').style.display=f=='and'?'':'none';
- $('a_lv').textContent=f=='parc'?'Valor total da compra':f=='and'?'Valor da parcela':'Valor';
+ const receita=S.nat=='rec';
+ $('a_lv').textContent=f=='parc'?(receita?'Valor total da receita':'Valor total da compra'):f=='and'?'Valor da parcela':'Valor';
+ $('a_dlb').textContent=f=='and'?'Data da parcela atual':receita?'Data da receita':'Data da compra';
+ $('a_lpago').textContent=(receita?'Recebido':'Pago')+(f=='parc'?' (1ª parcela)':f=='and'?' (parcela atual)':'');
+ $('a_lmeta').style.display=$('a_lmval').style.display=receita&&f=='vista'?'':'none';
  let t='';if(f=='parc'&&v>0&&n>=2){const d=divParc(v,n);t=d.resto?`${n} parcelas: 1ª de ${fm(d.primeira)} e ${n-1} de ${fm(d.base)} (total ${fm(v)}). A 1ª fica lançada e as demais previstas nos meses seguintes.`:`${n} parcelas de ${fm(d.base)} (total ${fm(v)}). A 1ª fica lançada e as demais previstas nos meses seguintes.`}
- if(f=='and')t='Use quando parte das parcelas já foi paga: informe o valor de UMA parcela e qual é a atual (ex.: 03/10). As seguintes são previstas.';$('a_prev').textContent=t}
-function criarParcelado(o,total,N){const d=divParc(total,N),gp=gpK(o.desc,N),mes1=o.data.slice(0,7),dia=+o.data.slice(8,10)||1;
+ if(f=='and')t='Informe o valor e a data da parcela atual (ex.: 03/10). As seguintes ficam previstas mês a mês.';$('a_prev').textContent=t}
+function criarParcelado(o,total,N){const d=divParc(total,N),gp=o.tipo=='receita'?'receita|'+nid():gpK(o.desc,N),mes1=o.data.slice(0,7),dia=+o.data.slice(8,10)||1;
  for(let k=1;k<=N;k++){const mes=addM(mes1,k-1),dim=new Date(+mes.slice(0,4),+mes.slice(5,7),0).getDate();
   S.base.push(mk({...o,mes,data:mes+'-'+pad(Math.min(dia,dim)),valor:k==1?d.primeira:d.base,parcela:k+'/'+N,pago:k==1?o.pago:false,prevista:k>1,origem:k>1?'parcela':'manual',gp,extra:{...(o.extra||{})}}))}return N}
 function addManual(){const g=i=>$('a_'+i).value,v=num(g('valor'));if(!g('desc')||isNaN(v))return alert('Informe descrição e valor.');if(!g('data'))return alert('Informe uma data válida (DD/MM/AAAA).');if($('a_vencx')&&$('a_vencx').value&&!g('venc'))return alert('Vencimento inválido (DD/MM/AAAA).');if(g('venc')&&g('venc')<g('data'))return alert('O vencimento não pode ser anterior à data da compra.');
  const extra={};L('extras').forEach((e,i)=>extra[e]=$('a_x'+i).value);
- const f=g('forma');
- if(S.nat=='rec'){if(v<=0)return alert('Informe um valor maior que zero.');{const rc=mk({mes:mesReg({data:g('data'),venc:g('venc')||''}),data:g('data'),venc:g('venc')||'',desc:g('desc'),valor:v,tipo:'receita',cat:g('cat'),pessoa:g('pessoa'),conta:g('conta'),parcela:'',pago:$('a_pago').checked,extra});S.base.push(rc);metaFromForm(rc);const nr=repetir(rc);setSt(nr?'Receita lançada e repetida por mais '+nr+' meses.':'Receita lançada.')}S.mes=mesReg({data:g('data'),venc:g('venc')||''});auto();render();return}
- if(f=='parc'){const N=parseInt(g('np'));if(!(N>=2&&N<=60))return alert('Informe de 2 a 60 parcelas.');if(v<=0)return alert('Informe o valor total da compra.');if($('a_d1x').value&&!g('d1'))return alert('Data da 1ª parcela inválida (DD/MM/AAAA).');const d1=g('d1')||g('data');
-  criarParcelado({desc:g('desc'),data:d1,tipo:g('tipo'),cat:g('cat'),pessoa:g('pessoa'),conta:g('conta'),pago:$('a_pago').checked,extra},v,N);aprender({desc:g('desc'),cat:g('cat'),tipo:g('tipo')});
-  setSt(`Compra de ${fm(v)} em ${N}x lançada: 1ª parcela e ${N-1} previstas nos meses seguintes.`);S.mes=d1.slice(0,7);auto();render();return}
- if(f=='and'&&!parcP(g('parcela')))return alert('Informe a parcela atual no formato 03/10.');
- const rec=mk({mes:mesReg({data:g('data'),venc:g('venc')||''}),data:g('data'),venc:g('venc')||'',desc:g('desc'),valor:v,tipo:g('tipo'),cat:g('cat'),pessoa:g('pessoa'),conta:g('conta'),parcela:f=='and'?g('parcela'):'',pago:$('a_pago').checked,extra});S.base.push(rec);const nr=repetir(rec);if(nr)setSt('Lançamento repetido: '+nr+' meses futuros previstos.');const np=projetar(rec);if(np)setSt(np+' parcelas futuras previstas lançadas nos meses seguintes.');S.mes=mesReg({data:g('data'),venc:g('venc')||''});auto();render()}
-const tg=id=>{const r=S.base.find(x=>x.id==id);r.pago=!r.pago;auto();render()},del=id=>{if(delRec(id))return;const r=S.base.find(x=>x.id==id);let rm=[String(id)];if(r&&r.gp&&parcP(r.parcela)){const f=S.base.filter(x=>x.gp==r.gp&&x.prevista&&String(x.id)!=String(id)&&parcP(x.parcela)&&parcP(x.parcela).n>parcP(r.parcela).n);if(f.length&&confirm('Excluir também as '+f.length+' parcelas futuras previstas desta compra?'))rm=rm.concat(f.map(x=>String(x.id)))}S.base=S.base.filter(x=>!rm.includes(String(x.id)));auto();render()};
+ const f=g('forma'),receita=S.nat=='rec',tipo=receita?'receita':g('tipo');
+ const dados={data:g('data'),desc:g('desc'),valor:v,tipo,cat:g('cat'),pessoa:g('pessoa'),conta:g('conta'),pago:$('a_pago').checked,extra};
+ if(receita&&v<=0)return alert('Informe um valor maior que zero.');
+ if(f=='parc'){
+  const N=Number(g('np'));
+  if(!Number.isInteger(N)||N<2||N>60)return alert('Informe de 2 a 60 parcelas.');
+  if(Math.round(v*100)<N)return alert('O valor total deve permitir pelo menos R$ 0,01 por parcela.');
+  if($('a_d1x').value&&!g('d1'))return alert('Data da 1ª parcela inválida (DD/MM/AAAA).');
+  const d1=g('d1')||dados.data;
+  criarParcelado({...dados,data:d1},v,N);
+  if(!receita)aprender(dados);
+  S.mes=d1.slice(0,7);
+  setSt(`${receita?'Receita':'Despesa'} de ${fm(v)} em ${N} parcelas. A primeira foi lançada e as outras ${N-1} ficaram previstas.`);
+ }else{
+  const parcela=f=='and'?g('parcela'):'';
+  if(f=='and'&&!parcP(parcela))return alert('Informe a parcela atual no formato 03/10.');
+  const r=mk({...dados,venc:g('venc')||'',parcela});
+  S.base.push(r);
+  if(receita&&f=='vista')metaFromForm(r);
+  const futuras=f=='and'?projetar(r):repetir(r);
+  S.mes=r.mes;
+  setSt(`${receita?'Receita lançada':'Despesa lançada'}${futuras?` · ${futuras} ${f=='and'?'parcelas previstas':'meses futuros previstos'}`:''}.`);
+ }
+ auto();render()}
+const tg=id=>{const r=S.base.find(x=>x.id==id);r.pago=!r.pago;auto();render()},del=id=>{if(delRec(id))return;const r=S.base.find(x=>x.id==id);let rm=[String(id)];if(r&&r.gp&&parcP(r.parcela)){const f=S.base.filter(x=>x.gp==r.gp&&x.prevista&&!x.pago&&String(x.id)!=String(id)&&parcP(x.parcela)&&parcP(x.parcela).n>parcP(r.parcela).n);if(f.length&&confirm('Excluir também as '+f.length+' parcelas futuras previstas deste lançamento?'))rm=rm.concat(f.map(x=>String(x.id)))}S.base=S.base.filter(x=>!rm.includes(String(x.id)));auto();render()};
 function imp(){const cats=L('cats'),P=[''].concat(L('pessoas'));
  return`<div class="card"><h2>Conversor de extratos e faturas (PDF, OFX, CSV, XLS/XLSX → lançamentos)</h2><div class="f">
  <label>Tipo<select onchange="S.tipo=this.value"><option value="auto" ${S.tipo=='auto'?'selected':''}>Detectar</option><option value="extrato" ${S.tipo=='extrato'?'selected':''}>Extrato</option><option value="fatura" ${S.tipo=='fatura'?'selected':''}>Fatura de cartão</option></select></label>
@@ -576,7 +574,7 @@ function csv(){const t='data;vencimento;descricao;valor;tipo;categoria;pessoa;co
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download='relatorio_'+perLabel().replace(/[^\w]+/g,'_')+'.csv';a.click()}
 function cfg(){const T=(k,t,h)=>`<div class="card"><h2>${t}</h2><p class="mut">${h}</p><textarea id="c_${k}">${E(S.cfg[k])}</textarea></div>`;
  return`<div class="card"><h2>Geral</h2><div class="f"><label>Ano<input id="c_ano" type="number" value="${S.cfg.ano}"></label><label>Divisão do restante<select id="c_divisao"><option ${S.cfg.divisao=='proporcional'?'selected':''}>proporcional</option><option ${S.cfg.divisao=='igual'?'selected':''}>igual</option></select></label><label>Tolerância de conciliação (R$)<input id="c_tol" type="number" step="0.01" value="${S.cfg.tol}"></label></div></div>
- <div class="card"><h2>🔄 Versão do app</h2><p class="mut">Você está usando a versão <b>v15</b> (inclui o <b>Planejamento</b> de metas). Se alguma novidade não aparecer depois de enviar os arquivos ao GitHub, toque no botão abaixo para limpar a cópia antiga e recarregar.</p><button class="s" onclick="atualizarApp()">🔄 Atualizar o app agora</button></div><div class="card"><h2>📅 Regime de competência</h2><p class="hint">Define em qual mês cada lançamento é contado no Início, no orçamento, na DRE e nos relatórios.</p><select onchange="setRegime(this.value)"><option value="venc" ${S.cfg.regime!='data'?'selected':''}>Pelo vencimento (a compra de hoje com fatura em novembro conta em novembro)</option><option value="data" ${S.cfg.regime=='data'?'selected':''}>Pela data da compra (fato gerador)</option></select><p class="mut">Só muda os lançamentos que têm vencimento informado. Dá para trocar quando quiser, sem perder nada.</p></div>${T('cats','Categorias de despesas','Uma por linha.')}${T('catsRec','Categorias de receitas','Uma por linha (ex.: Salário, Freelance).')}${T('orcamento','Orçamento mensal por categoria','Uma por linha, no formato Categoria=valor. Ex.: Alimentação=1500. Aparece no Início como meta × realizado.')}${T('saldos','Saldos iniciais das contas','Uma por linha, no formato Conta=valor. Ex.: Nubank=2300. Usado no Saldo por conta.')}${T('cartoes','💳 Cartões de crédito (vencimento da fatura)','Uma por linha: Conta=dia do vencimento (ex.: Nubank=10) ou Conta=vencimento/fechamento (ex.: Itaú=15/8). O nome deve ser igual ao da lista de contas. Sem o fechamento, o app estima 7 dias antes do vencimento.')}<div class="card"><button class="s" onclick="saveCfg();cartaoAplicaTodos()">Aplicar vencimento dos cartões aos lançamentos já feitos</button><p class="mut">Preenche o vencimento só dos lançamentos que ainda não têm um e que são de cartões cadastrados acima.</p></div>${T('pessoas','Pessoas','Uma por linha (dividem despesas).')}${T('rendas','Rendas','Formato Nome=valor, usadas na divisão proporcional.')}${T('contas','Contas e cartões','Aparecem no lançamento manual e na conciliação.')}
+ <div class="card"><h2>🔄 Versão do app</h2><p class="mut">Você está usando a versão <b>v18</b> (inclui exclusão de parcelas em aberto). Se alguma novidade não aparecer depois de enviar os arquivos ao GitHub, toque no botão abaixo para limpar a cópia antiga e recarregar.</p><button class="s" onclick="atualizarApp()">🔄 Atualizar o app agora</button></div><div class="card"><h2>📅 Regime de competência</h2><p class="hint">Define em qual mês cada lançamento é contado no Início, no orçamento, na DRE e nos relatórios.</p><select onchange="setRegime(this.value)"><option value="venc" ${S.cfg.regime!='data'?'selected':''}>Pelo vencimento (a compra de hoje com fatura em novembro conta em novembro)</option><option value="data" ${S.cfg.regime=='data'?'selected':''}>Pela data da compra (fato gerador)</option></select><p class="mut">Só muda os lançamentos que têm vencimento informado. Dá para trocar quando quiser, sem perder nada.</p></div>${T('cats','Categorias de despesas','Uma por linha.')}${T('catsRec','Categorias de receitas','Uma por linha (ex.: Salário, Freelance).')}${T('orcamento','Orçamento mensal por categoria','Uma por linha, no formato Categoria=valor. Ex.: Alimentação=1500. Aparece no Início como meta × realizado.')}${T('saldos','Saldos iniciais das contas','Uma por linha, no formato Conta=valor. Ex.: Nubank=2300. Usado no Saldo por conta.')}${T('cartoes','💳 Cartões de crédito (vencimento da fatura)','Uma por linha: Conta=dia do vencimento (ex.: Nubank=10) ou Conta=vencimento/fechamento (ex.: Itaú=15/8). O nome deve ser igual ao da lista de contas. Sem o fechamento, o app estima 7 dias antes do vencimento.')}<div class="card"><button class="s" onclick="saveCfg();cartaoAplicaTodos()">Aplicar vencimento dos cartões aos lançamentos já feitos</button><p class="mut">Preenche o vencimento só dos lançamentos que ainda não têm um e que são de cartões cadastrados acima.</p></div>${T('pessoas','Pessoas','Uma por linha (dividem despesas).')}${T('rendas','Rendas','Formato Nome=valor, usadas na divisão proporcional.')}${T('contas','Contas e cartões','Aparecem no lançamento manual e na conciliação.')}
  ${T('extras','Variáveis extras dos lançamentos manuais','Um nome de campo por linha (ex: Centro de custo, Forma de pgto). Viram colunas no lançamento.')}
  ${T('regras','Regras de categorização / conciliação','palavra=Categoria|fixa ou variavel. A 1ª regra que casar com a descrição classifica linhas importadas.')}
  ${T('titulares','Titulares (transferências próprias)','Nomes que identificam você nas descrições (um por linha). Linhas com esses nomes entram como "ignorar". No Inter o titular é detectado sozinho pelo cabeçalho.')}
@@ -590,7 +588,7 @@ function regrasPadrao(){const cur=L('regras'),ks=cur.map(l=>norm(l.split('=')[0]
 /* ===== consulta com filtros e agrupamento ===== */
 const SC='(sem conta)',todasContas=()=>[...new Set([...L('contas'),...S.base.map(r=>r.conta).filter(Boolean)])].concat(SC);
 function fdata(){const f=S.fl,q=norm(f.q);return S.base.filter(r=>(!f.de||dk(r)>=f.de)&&(!f.ate||dk(r)<=f.ate)&&(!q||norm(r.desc).includes(q))&&(!f.cat||r.cat==f.cat)&&(f.tipo=='receita'?isRec(r):(!isRec(r)&&(!f.tipo||r.tipo==f.tipo)))&&(!f.pessoa||r.pessoa==f.pessoa)&&(!f.pago||String(!!r.pago)==f.pago)&&(!f.contas.length||f.contas.includes(r.conta||SC))).sort((a,b)=>dk(a)<dk(b)?-1:dk(a)>dk(b)?1:0)}
-const sf=(k,v)=>{S.fl[k]=v;conUpd()},tc=c=>{const a=S.fl.contas,i=a.indexOf(c);i<0?a.push(c):a.splice(i,1);conUpd()};
+const sf=(k,v)=>{S.fl[k]=v;if(k=='tipo'){S.fl.cat='';render();return}conUpd()},tc=c=>{const a=S.fl.contas,i=a.indexOf(c);i<0?a.push(c):a.splice(i,1);conUpd()};
 function limpaF(){S.fl={de:'',ate:'',q:'',cat:'',tipo:'',pessoa:'',pago:'',contas:[],agr:S.fl.agr,pre:'tudo'};render()}
 function inferirContas(){let n=0;const C=L('contas');S.base.forEach(r=>{if(r.conta)return;const c=C.find(c=>norm(r.desc).includes(norm(c)));if(c){r.conta=c;n++}});auto();setSt(n+' lançamentos associados a contas pela descrição.');render()}
 function con(){const f=S.fl;if(!f.pre){f.pre=(f.de||f.ate)?'per':'mes';if(f.pre=='mes'){f.mc=hj().slice(0,7);[f.de,f.ate]=mesIso(f.mc)}}
@@ -687,9 +685,9 @@ function ddR(){const f=S.df;return S.base.filter(r=>isRec(r)&&fltR(r)&&(f.modo==
 function kpiRec(d){const R=ddR(),tr=sum(R),rc=sum(R.filter(r=>r.pago)),sd=tr-sum(d);return`<div class="kp" style="margin-top:10px"><div><span>Receitas lançadas</span><b class="ok">${fm(tr)}</b></div><div><span>Recebido</span><b>${fm(rc)}</b></div><div><span>A receber</span><b>${fm(tr-rc)}</b></div><div><span>Saldo (receitas − despesas)</span><b class="${sd>=0?'ok':'wn'}">${fm(sd)}</b></div></div>`}
 function resMes(){const d=dm(),R=sum(d.filter(isRec)),D=sum(d.filter(r=>!isRec(r)));return`<div class="card np" style="padding:12px 16px">Receitas <b class="ok">+${fm(R)}</b> · Despesas <b>${fm(D)}</b> · Saldo <b class="${R-D>=0?'ok':'wn'}">${fm(R-D)}</b></div>`}
 function natUI(v){S.nat=v;const r=v=='rec',sh=(i,x)=>{const e=$(i);if(e)e.style.display=x?'':'none'};
- $('n_d').className=r?'s':'p';$('n_r').className=r?'p':'s';$('a_h').textContent=r?'Nova receita':'Novo lançamento';
- {const v=$('a_vlb');if(v)v.textContent=r?'Previsão de recebimento':'Vencimento'}{const lf=$('lform');if(lf)lf.classList.toggle('rec',r)}sh('a_lforma',!r);sh('a_ltipo',!r);sh('a_lmeta',r);sh('a_lmval',r);$('a_lpago').textContent=r?'Recebido':'Pago';$('a_add').textContent=r?'Adicionar receita':'Adicionar';
- const c=$('a_cat');c.innerHTML=opt(r?catsR():L('cats'));if(r)$('a_forma').value='vista';formaUI();vencAuto()}
+ $('n_d').className=r?'s':'p';$('n_r').className=r?'p':'s';$('a_h').textContent=r?'Nova receita':'Nova despesa';
+ {const v=$('a_vlb');if(v)v.textContent=r?'Previsão de recebimento':'Vencimento'}{const lf=$('lform');if(lf)lf.classList.toggle('rec',r)}sh('a_ltipo',!r);sh('a_lmeta',r);sh('a_lmval',r);$('a_lpago').textContent=r?'Recebido':'Pago';$('a_add').textContent=r?'Adicionar receita':'Adicionar';
+ const c=$('a_cat');c.innerHTML=opt(r?catsR():L('cats'));formaUI()}
 
 /* ===== exclusão em lote e limpeza de importados ===== */
 S.sel=new Set();S.selOn=false;S.undo=null;
@@ -705,8 +703,8 @@ const selTog=()=>{S.selOn=!S.selOn;S.sel=new Set();rr()},
 function apagar(rows,desc){if(!rows.length)return;const set=new Set(rows.map(r=>String(r.id))),mn={};
  rows.forEach(r=>{const q=parcP(r.parcela);if(r.gp&&q)mn[r.gp]=Math.min(mn[r.gp]||999,q.n)});
  if(!confirm(`Excluir ${desc}?\nTotal: ${fm(sum(rows))}\n\nVocê poderá desfazer logo em seguida.`))return;
- const fut=S.base.filter(b=>b.prevista&&b.gp&&mn[b.gp]!=null&&!set.has(String(b.id))&&parcP(b.parcela)&&parcP(b.parcela).n>mn[b.gp]);
- if(fut.length&&confirm(`Há ${fut.length} parcelas futuras previstas ligadas a essas compras.\nExcluí-las também?`))fut.forEach(b=>set.add(String(b.id)));
+ const fut=S.base.filter(b=>b.prevista&&!b.pago&&b.gp&&mn[b.gp]!=null&&!set.has(String(b.id))&&parcP(b.parcela)&&parcP(b.parcela).n>mn[b.gp]);
+ if(fut.length&&confirm(`Há ${fut.length} parcelas futuras previstas ligadas a esses lançamentos.\nExcluí-las também?`))fut.forEach(b=>set.add(String(b.id)));
  {const fr=[];rows.filter(isRc).forEach(r=>futRc(r,set).forEach(b=>{if(!fr.includes(b))fr.push(b)}));if(fr.length&&confirm(`Há ${fr.length} lançamentos futuros de recorrências ligados a esses.\nExcluí-los também?`))fr.forEach(b=>set.add(String(b.id)))}S.undo=S.base.filter(b=>set.has(String(b.id)));S.base=S.base.filter(b=>!set.has(String(b.id)));
  if(set.size>20)S.okDel=true;S.sel=new Set();S.selOn=false;auto();render();setSt(set.size+' lançamento(s) excluído(s). Use "Desfazer" se foi engano.')}
 function undoDel(){if(!S.undo)return;const n=S.undo.length;S.base.push(...S.undo);S.undo=null;auto();render();setSt(n+' lançamento(s) restaurado(s).')}
@@ -782,7 +780,7 @@ function delRec(id){const r=S.base.find(x=>x.id==id);if(!r||!isRc(r))return fals
 function recAplica(r){if(!isRc(r))return;const f=futRc(r);if(f.length&&confirm(`Aplicar valor, categoria, pessoa e conta aos ${f.length} lançamentos futuros desta recorrência?`))f.forEach(b=>Object.assign(b,{valor:r.valor,cat:r.cat,pessoa:r.pessoa,conta:r.conta,desc:r.desc,tipo:r.tipo}))}
 /* ===== vencimento diferente da data da compra ===== */
 const dk=r=>(S.fl.base||baseDef())=='venc'?(r.venc||r.data):r.data,
- dv=r=>r.venc&&r.venc!=r.data?`<small class="vc">vence ${dBR(r.venc)}</small>`:'',dvt=r=>r.venc&&r.venc!=r.data?' (vence '+dBR(r.venc).slice(0,5)+')':'',
+ dv=r=>r.venc&&r.venc!=r.data?`<small class="vc">${isRec(r)?'previsto para':'vence'} ${dBR(r.venc)}</small>`:'',dvt=r=>r.venc&&r.venc!=r.data?' ('+(isRec(r)?'previsto para ':'vence ')+dBR(r.venc).slice(0,5)+')':'',
  shM=(iso,k)=>{const[y,m,d]=iso.split('-').map(Number),t=new Date(y,m-1+k,1),dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(Math.min(d,dim))};
 function setDt(id,iso){const v=$(id),t=$(id+'x');if(v)v.value=iso||'';if(t){t.value=iso?dBR(iso):'';t.classList.remove('bad')}const m=$(id+'m');if(m)m.textContent=''}
 function vencQ(k,n){const dt=($('a_data')&&$('a_data').value)||hj();S.vt=true;S.va=false;const h=$('a_vhint');if(h)h.textContent='';if(k=='x')return setDt('a_venc','');setDt('a_venc',k=='d'?addD(dt,n):shM(dt,n))}
